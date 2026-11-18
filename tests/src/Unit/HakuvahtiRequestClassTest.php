@@ -36,6 +36,51 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
   }
 
   /**
+   * Tests that the query must stay on the site's own origin.
+   */
+  #[DataProvider('queryData')]
+  public function testQueryValidation(string $query, bool $valid): void {
+    if (!$valid) {
+      $this->expectException(\InvalidArgumentException::class);
+    }
+
+    $request = new HakuvahtiRequest([
+      'email' => 'valid@email.fi',
+      'lang' => 'fi',
+      'siteId' => 'rekry',
+      'query' => $query,
+      'elasticQuery' => 'this-is_the_base64_encoded_elasticsearch_query',
+      'searchDescription' => '',
+    ]);
+
+    $this->assertSame($query, $request->getServiceRequestData()['query']);
+  }
+
+  /**
+   * Data provider for testQueryValidation().
+   *
+   * @return array<string, array{string, bool}>
+   *   The test data.
+   */
+  public static function queryData(): array {
+    return [
+      'empty' => ['', TRUE],
+      'path and query' => ['/fi/avoimet-tyopaikat/etsi?area_filter=eastern&employment=90&page=1', TRUE],
+      'query string' => ['?query=123&parameters=4567', TRUE],
+      'encoded characters' => ['/fi/haku?q=%22%3Cb%3E&topic=%C3%A4', TRUE],
+      'userinfo redirect' => ['@attacker.example/', FALSE],
+      'protocol relative' => ['//attacker.example/', FALSE],
+      'backslash' => ['/\\attacker.example/', FALSE],
+      'absolute url' => ['https://attacker.example/', FALSE],
+      'javascript' => ['javascript:alert(1)', FALSE],
+      'attribute breakout' => ['/fi/haku?q="><script>alert(1)</script>', FALSE],
+      'whitespace' => ["/fi/haku?q=a b", FALSE],
+      'newline' => ["/fi/haku\nInjected: header", FALSE],
+      'too long' => ['/' . str_repeat('a', 2048), FALSE],
+    ];
+  }
+
+  /**
    * Get tests data.
    *
    * @phpstan-return array<int, array{request: array<string, mixed>, expected?: array<string, mixed>}>

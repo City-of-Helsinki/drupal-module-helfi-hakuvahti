@@ -7,8 +7,10 @@ namespace Drupal\Tests\helfi_hakuvahti\Kernel;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Url;
+use Drupal\helfi_hakuvahti\Event\SubscriptionAlterEvent;
 use Drupal\helfi_hakuvahti\Hakuvahti;
 use Drupal\helfi_hakuvahti\HakuvahtiInterface;
+use Drupal\helfi_hakuvahti\HakuvahtiRequest;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\helfi_api_base\Traits\ApiTestTrait;
 use Drupal\Tests\helfi_api_base\Traits\EnvironmentResolverTrait;
@@ -33,6 +35,13 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   use UserCreationTrait;
   use EnvironmentResolverTrait;
   use PropertyTrait;
+
+  /**
+   * Outgoing request history.
+   *
+   * @var array<int, array<string, mixed>>
+   */
+  private array $history = [];
 
   /**
    * {@inheritdoc}
@@ -147,6 +156,83 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
     // 11th request should be rate limited.
     $response = $this->makeRequest($body);
     $this->assertEquals(429, $response->getStatusCode());
+  }
+
+  /**
+   * Tests that a client-supplied search description is never sent.
+   */
+  public function testClientSearchDescriptionIsIgnored(): void {
+    $this->setUpHistoryClient();
+
+    $response = $this->makeRequest([
+      'email' => 'valid@email.fi',
+      'query' => '?query=123',
+      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
+      'searchDescription' => '</p><h1>Account locked</h1><a href="https://attacker.example">Restore</a>',
+    ]);
+    $this->assertEquals(200, $response->getStatusCode());
+
+    $this->assertCount(1, $this->history);
+    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
+    $this->assertSame('', $sent['search_description']);
+  }
+
+  /**
+   * Tests that a site can set the search description on the backend.
+   */
+  public function testAlterEventSetsSearchDescription(): void {
+    $this->setUpHistoryClient();
+
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event): void {
+        $request = $event->getHakuvahtiRequest();
+        $event->setHakuvahtiRequest(new HakuvahtiRequest(array_merge((array) $request, [
+          'searchDescription' => 'Built on the backend',
+        ])));
+      },
+    );
+
+    $response = $this->makeRequest([
+      'email' => 'valid@email.fi',
+      'query' => '?query=123',
+      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
+      'searchDescription' => 'From the client',
+    ]);
+    $this->assertEquals(200, $response->getStatusCode());
+
+    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
+    $this->assertSame('Built on the backend', $sent['search_description']);
+  }
+
+  /**
+   * Tests that a query pointing off-site is rejected.
+   */
+  public function testInvalidQueryIsRejected(): void {
+    $this->setUpHistoryClient();
+
+    $response = $this->makeRequest([
+      'email' => 'valid@email.fi',
+      'query' => '@attacker.example/',
+      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
+      'searchDescription' => '',
+    ]);
+    $this->assertEquals(400, $response->getStatusCode());
+    $this->assertCount(0, $this->history);
+  }
+
+  /**
+   * Sets up a hakuvahti client that records requests in $this->history.
+   */
+  private function setUpHistoryClient(): void {
+    $this->config('helfi_hakuvahti.settings')
+      ->set('base_url', 'https://example.com')
+      ->save();
+
+    $this->history = [];
+    $client = $this->createMockHistoryMiddlewareHttpClient($this->history, [new Response(200)]);
+    $this->container->set(HakuvahtiInterface::class, new Hakuvahti($client, $this->container->get(ConfigFactoryInterface::class)));
+    $this->setUpCurrentUser(permissions: ['access content']);
   }
 
   /**

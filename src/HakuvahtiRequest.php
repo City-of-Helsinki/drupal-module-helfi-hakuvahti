@@ -12,6 +12,15 @@ namespace Drupal\helfi_hakuvahti;
 final readonly class HakuvahtiRequest {
 
   private const int MAX_SEARCH_DESCRIPTION_LENGTH = 999;
+  private const int MAX_QUERY_LENGTH = 2048;
+
+  /**
+   * A root-relative path or a query string on the site's own origin.
+   *
+   * Rejects protocol-relative ('//host') and backslash ('/\host') forms,
+   * whitespace, control characters, double quotes and angle brackets.
+   */
+  private const string QUERY_PATTERN = '/^(?:\/(?![\/\\\\])|\?)[^\x00-\x20\x7F"<>\\\\]*$/';
   private const array REQUIRED_FIELDS = [
     'lang',
     'siteId',
@@ -107,6 +116,15 @@ final readonly class HakuvahtiRequest {
 
     if (\mb_strlen($this->searchDescription) > self::MAX_SEARCH_DESCRIPTION_LENGTH) {
       throw new \InvalidArgumentException("Search description is too long.");
+    }
+
+    // The service builds the search link in emails from the site's base url
+    // and this value, so it must stay on the site's own origin.
+    if (
+      $this->query !== '' &&
+      (\strlen($this->query) > self::MAX_QUERY_LENGTH || !\preg_match(self::QUERY_PATTERN, $this->query))
+    ) {
+      throw new \InvalidArgumentException("Query must be a relative path or a query string.");
     }
   }
 
