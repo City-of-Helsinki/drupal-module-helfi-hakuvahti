@@ -8,6 +8,7 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Url;
 use Drupal\helfi_hakuvahti\Event\SubscriptionAlterEvent;
+use Drupal\helfi_hakuvahti\Event\SubscriptionEvent;
 use Drupal\helfi_hakuvahti\Hakuvahti;
 use Drupal\helfi_hakuvahti\HakuvahtiInterface;
 use Drupal\helfi_hakuvahti\HakuvahtiRequest;
@@ -223,6 +224,115 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   }
 
   /**
+   * Tests that subscribers get the config id the client used.
+   */
+  public function testAlterEventHasConfigId(): void {
+    $this->setUpHistoryClient([new Response(200), new Response(200)]);
+    $this->container->get(EntityTypeManagerInterface::class)
+      ->getStorage('hakuvahti_config')
+      ->create(['id' => 'news_archive', 'label' => 'News', 'site_id' => 'etusivu'])
+      ->save();
+
+    $seen = [];
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event) use (&$seen): void {
+        $seen[] = [$event->getConfigId(), $event->getHakuvahtiRequest()->siteId];
+      },
+    );
+
+    $this->assertEquals(200, $this->makeRequest($this->validBody(), 'news_archive')->getStatusCode());
+    $this->assertEquals(200, $this->makeRequest($this->validBody())->getStatusCode());
+    $this->assertSame([['news_archive', 'etusivu'], ['default', 'rekry']], $seen);
+  }
+
+  /**
+   * Tests that a subscriber's invalid request is rejected before sending.
+   */
+  public function testInvalidAlteredRequestIsRejected(): void {
+    $this->setUpHistoryClient();
+
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event): void {
+        $request = $event->getHakuvahtiRequest();
+        $event->setHakuvahtiRequest(new HakuvahtiRequest(array_merge((array) $request, [
+          'searchDescription' => str_repeat('a', 1000),
+        ])));
+      },
+    );
+
+    $this->assertEquals(400, $this->makeRequest($this->validBody())->getStatusCode());
+    $this->assertCount(0, $this->history);
+  }
+
+  /**
+   * Tests that an elastic query a subscriber cannot decode is rejected.
+   */
+  public function testUndecodableElasticQueryIsRejected(): void {
+    $this->setUpHistoryClient();
+
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event): void {
+        $event->getHakuvahtiRequest()->decodeElasticQuery();
+      },
+    );
+
+    $response = $this->makeRequest(['elasticQuery' => base64_encode('not json')] + $this->validBody());
+    $this->assertEquals(400, $response->getStatusCode());
+    $this->assertCount(0, $this->history);
+  }
+
+  /**
+   * Tests that a long description set with withSearchDescription() is sent.
+   */
+  public function testLongSearchDescriptionIsTruncated(): void {
+    $this->setUpHistoryClient();
+
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event): void {
+        $request = $event->getHakuvahtiRequest();
+        $event->setHakuvahtiRequest($request->withSearchDescription(str_repeat('a', 1500)));
+      },
+    );
+
+    $this->assertEquals(200, $this->makeRequest($this->validBody())->getStatusCode());
+    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
+    $this->assertSame(999, mb_strlen($sent['search_description']));
+  }
+
+  /**
+   * Tests that SubscriptionEvent gets the altered request.
+   */
+  public function testSubscriptionEventGetsAlteredRequest(): void {
+    $this->setUpHistoryClient();
+
+    $dispatcher = $this->container->get('event_dispatcher');
+    $dispatcher->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event): void {
+        $event->setHakuvahtiRequest($event->getHakuvahtiRequest()->withSearchDescription('Built on the backend'));
+      },
+    );
+    $received = NULL;
+    $dispatcher->addListener(
+      SubscriptionEvent::class,
+      static function (SubscriptionEvent $event) use (&$received): void {
+        $received = $event;
+      },
+    );
+
+    $body = $this->validBody();
+    $this->assertEquals(200, $this->makeRequest($body)->getStatusCode());
+    $this->assertInstanceOf(SubscriptionEvent::class, $received);
+    $this->assertSame('Built on the backend', $received->request->searchDescription);
+    $this->assertSame($body['elasticQuery'], $received->getQuery());
+    $this->assertSame($body['query'], $received->getQueryParameters());
+  }
+
+  /**
    * Tests that malformed request bodies return 400.
    */
   public function testMalformedBodiesAreRejected(): void {
@@ -270,14 +380,17 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
 
   /**
    * Sets up a hakuvahti client that records requests in $this->history.
+   *
+   * @param \Psr\Http\Message\ResponseInterface[] $responses
+   *   The responses.
    */
-  private function setUpHistoryClient(): void {
+  private function setUpHistoryClient(array $responses = [new Response(200)]): void {
     $this->config('helfi_hakuvahti.settings')
       ->set('base_url', 'https://example.com')
       ->save();
 
     $this->history = [];
-    $client = $this->createMockHistoryMiddlewareHttpClient($this->history, [new Response(200)]);
+    $client = $this->createMockHistoryMiddlewareHttpClient($this->history, $responses);
     $this->container->set(HakuvahtiInterface::class, new Hakuvahti($client, $this->container->get(ConfigFactoryInterface::class)));
     $this->setUpCurrentUser(permissions: ['access content']);
   }
@@ -287,8 +400,8 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
    *
    * @phpstan-param array<string, mixed> $body
    */
-  private function makeRequest(array $body = []): SymfonyResponse {
-    $url = Url::fromRoute('helfi_hakuvahti.subscribe');
+  private function makeRequest(array $body = [], ?string $configId = NULL): SymfonyResponse {
+    $url = Url::fromRoute('helfi_hakuvahti.subscribe', options: $configId ? ['query' => ['config' => $configId]] : []);
     $request = $this->getMockedRequest($url->toString(), 'POST', document: $body);
     return $this->processRequest($request);
   }

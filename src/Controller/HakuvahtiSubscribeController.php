@@ -83,7 +83,11 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       // SubscriptionAlterEvent subscriber.
       $requestData['searchDescription'] = '';
 
-      $requestObject = new HakuvahtiRequest($requestData);
+      // Allows other modules to alter the request. Subscribers build a new
+      // request object, so its validation can fail here too.
+      $requestEvent = new SubscriptionAlterEvent(new HakuvahtiRequest($requestData), (string) $config->id());
+      $this->eventDispatcher->dispatch($requestEvent);
+      $requestObject = $requestEvent->getHakuvahtiRequest();
     }
     catch (\InvalidArgumentException | \JsonException $e) {
       // The frontend should not send invalid requests.
@@ -91,12 +95,8 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       return new JsonResponse(['success' => FALSE, 'error' => 'Error while handling the request.'], Response::HTTP_BAD_REQUEST);
     }
 
-    // Allows other modules to alter the request.
-    $requestEvent = new SubscriptionAlterEvent($requestObject);
-    $this->eventDispatcher->dispatch($requestEvent);
-
     try {
-      $this->hakuvahti->subscribe($requestEvent->getHakuvahtiRequest());
+      $this->hakuvahti->subscribe($requestObject);
 
       // Notify other modules about the subscription.
       $this->eventDispatcher->dispatch(new SubscriptionEvent($requestObject));

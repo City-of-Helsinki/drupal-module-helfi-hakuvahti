@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\helfi_hakuvahti;
 
+use Drupal\Component\Utility\Unicode;
+
 /**
  * Hakuvahti request data object.
  *
@@ -133,6 +135,44 @@ final readonly class HakuvahtiRequest {
     ) {
       throw new \InvalidArgumentException("Query must be a relative path or a query string.");
     }
+  }
+
+  /**
+   * Returns a copy of the request with the given search description.
+   *
+   * The description must be plain text: the hakuvahti service escapes it for
+   * HTML emails and sends it as is in SMS. A longer value is truncated.
+   */
+  public function withSearchDescription(string $description): self {
+    return new self(array_merge(get_object_vars($this), [
+      'searchDescription' => Unicode::truncate($description, self::MAX_SEARCH_DESCRIPTION_LENGTH, add_ellipsis: TRUE),
+    ]));
+  }
+
+  /**
+   * Decodes the elastic query.
+   *
+   * @return array<array-key, mixed>
+   *   The decoded query.
+   *
+   * @throws \InvalidArgumentException
+   *   If the query is not a base64-encoded JSON object.
+   */
+  public function decodeElasticQuery(): array {
+    $json = base64_decode($this->elasticQuery, TRUE);
+
+    try {
+      $query = $json === FALSE ? NULL : json_decode($json, TRUE, flags: JSON_THROW_ON_ERROR);
+    }
+    catch (\JsonException $e) {
+      throw new \InvalidArgumentException('Elastic query is not valid JSON.', previous: $e);
+    }
+
+    if (!\is_array($query)) {
+      throw new \InvalidArgumentException('Elastic query is not a base64-encoded JSON object.');
+    }
+
+    return $query;
   }
 
   /**

@@ -26,16 +26,27 @@ trust, for example taxonomy term labels looked up from the parsed
 
 ```php
 public function onSubscriptionAlter(SubscriptionAlterEvent $event): void {
+  if ($event->getConfigId() !== 'my_config') {
+    return;
+  }
   $request = $event->getHakuvahtiRequest();
-  $event->setHakuvahtiRequest(new HakuvahtiRequest(array_merge((array) $request, [
-    'searchDescription' => $this->buildDescription($request->elasticQuery, $request->lang),
-  ])));
+  $labels = $this->getLabels($request->decodeElasticQuery(), $request->lang);
+  $event->setHakuvahtiRequest($request->withSearchDescription(implode(', ', $labels)));
 }
 ```
+
+- `getConfigId()` is the id of the `hakuvahti_config` the client used.
+- `decodeElasticQuery()` throws `\InvalidArgumentException` for a query that
+  is not a base64-encoded JSON object. Any `\InvalidArgumentException` from a
+  subscriber makes the endpoint return HTTP 400.
+- `withSearchDescription()` truncates the description to the maximum length.
+- The description must be plain text. Take the language from `$request->lang`,
+  not from the query.
 
 Never copy text from the request into the description without validating
 it against a fixed list of allowed values. When the description is empty,
 hakuvahti uses its generic "no search criteria" text.
 
-The `query` value must be a root-relative path (`/fi/search?…`) or a
-query string (`?…`). Any other value is rejected with HTTP 400.
+The `query` value must be a root-relative path (`/fi/search?…`), a
+query string (`?…`) or both. A backslash is only allowed in the query
+string. Any other value is rejected with HTTP 400.
