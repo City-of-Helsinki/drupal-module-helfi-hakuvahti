@@ -15,12 +15,14 @@ final readonly class HakuvahtiRequest {
   private const int MAX_QUERY_LENGTH = 2048;
 
   /**
-   * A root-relative path or a query string on the site's own origin.
+   * A root-relative path, an optional query string, or both.
    *
    * Rejects protocol-relative ('//host') and backslash ('/\host') forms,
    * whitespace, control characters, double quotes and angle brackets.
+   * Browsers leave a backslash unencoded in the query string, so it is only
+   * rejected in the path.
    */
-  private const string QUERY_PATTERN = '/^(?:\/(?![\/\\\\])|\?)[^\x00-\x20\x7F"<>\\\\]*$/';
+  private const string QUERY_PATTERN = '/^(?:\/(?![\/\\\\])[^\x00-\x20\x7F"<>\\\\?]*)?(?:\?[^\x00-\x20\x7F"<>]*)?$/D';
   private const array REQUIRED_FIELDS = [
     'lang',
     'siteId',

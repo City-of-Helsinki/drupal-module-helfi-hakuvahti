@@ -242,6 +242,18 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   }
 
   /**
+   * Tests that a backslash in the query string is accepted.
+   */
+  public function testBackslashInQueryStringIsAccepted(): void {
+    $this->setUpHistoryClient();
+
+    $body = ['query' => '/fi/haku?keyword=C\\'] + $this->validBody();
+    $this->assertEquals(200, $this->makeRequest($body)->getStatusCode());
+    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
+    $this->assertSame('/fi/haku?keyword=C\\', $sent['query']);
+  }
+
+  /**
    * Gets a valid request body.
    *
    * @return array<string, string>
