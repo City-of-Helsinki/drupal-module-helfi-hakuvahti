@@ -6,6 +6,7 @@ namespace Drupal\Tests\helfi_hakuvahti\Unit;
 
 use Drupal\helfi_hakuvahti\HakuvahtiRequest;
 use Drupal\Tests\UnitTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -13,6 +14,7 @@ use PHPUnit\Framework\Attributes\Group;
  * Tests rekry specific hakuvahti features.
  */
 #[Group('helfi_hakuvahti')]
+#[CoversClass(HakuvahtiRequest::class)]
 class HakuvahtiRequestClassTest extends UnitTestCase {
 
   /**
@@ -77,6 +79,45 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
       'whitespace' => ["/fi/haku?q=a b", FALSE],
       'newline' => ["/fi/haku\nInjected: header", FALSE],
       'too long' => ['/' . str_repeat('a', 2048), FALSE],
+    ];
+  }
+
+  /**
+   * Tests that non-string values are rejected with InvalidArgumentException.
+   */
+  #[DataProvider('typeData')]
+  public function testFieldTypes(string $field, mixed $value): void {
+    $this->expectException(\InvalidArgumentException::class);
+
+    new HakuvahtiRequest([
+      'email' => 'valid@email.fi',
+      'lang' => 'fi',
+      'siteId' => 'rekry',
+      'query' => '',
+      'elasticQuery' => 'query',
+      'searchDescription' => '',
+      $field => $value,
+    ]);
+  }
+
+  /**
+   * Data provider for testFieldTypes().
+   *
+   * @return array<string, array{string, mixed}>
+   *   The test data.
+   */
+  public static function typeData(): array {
+    return [
+      'query int' => ['query', 123],
+      'query array' => ['query', ['/fi']],
+      'elasticQuery array' => ['elasticQuery', ['query' => []]],
+      'lang int' => ['lang', 1],
+      'siteId bool' => ['siteId', TRUE],
+      'searchDescription array' => ['searchDescription', ['x']],
+      'email array' => ['email', ['valid@email.fi']],
+      'sms int' => ['sms', 401234567],
+      'elasticQueryAtv string' => ['elasticQueryAtv', 'yes'],
+      'elasticQueryAtv int' => ['elasticQueryAtv', 1],
     ];
   }
 

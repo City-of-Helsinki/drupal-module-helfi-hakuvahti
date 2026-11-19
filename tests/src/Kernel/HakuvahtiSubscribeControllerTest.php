@@ -22,6 +22,7 @@ use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\DependencyInjection\Loader\Configurator\Traits\PropertyTrait;
+use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
@@ -219,6 +220,40 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
     ]);
     $this->assertEquals(400, $response->getStatusCode());
     $this->assertCount(0, $this->history);
+  }
+
+  /**
+   * Tests that malformed request bodies return 400.
+   */
+  public function testMalformedBodiesAreRejected(): void {
+    $this->setUpHistoryClient();
+
+    foreach (['"x"', '1', 'true'] as $content) {
+      $request = SymfonyRequest::create(Url::fromRoute('helfi_hakuvahti.subscribe')->toString(), 'POST', content: $content);
+      $request->headers->set('Content-Type', 'application/json');
+      $this->assertEquals(400, $this->processRequest($request)->getStatusCode(), $content);
+    }
+
+    foreach ([['query' => 123], ['email' => ['valid@email.fi']], ['elasticQueryAtv' => 'yes']] as $override) {
+      $this->assertEquals(400, $this->makeRequest($override + $this->validBody())->getStatusCode());
+    }
+
+    $this->assertCount(0, $this->history);
+  }
+
+  /**
+   * Gets a valid request body.
+   *
+   * @return array<string, string>
+   *   The request body.
+   */
+  private function validBody(): array {
+    return [
+      'email' => 'valid@email.fi',
+      'query' => '?query=123',
+      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
+      'searchDescription' => 'From the client',
+    ];
   }
 
   /**

@@ -84,7 +84,7 @@ final readonly class HakuvahtiRequest {
   /**
    * Constructs a HakuvahtiRequest.
    *
-   * @param array<string, mixed> $requestData
+   * @param array<array-key, mixed> $requestData
    *   Request payload from the frontend.
    */
   public function __construct(array $requestData) {
@@ -100,14 +100,19 @@ final readonly class HakuvahtiRequest {
       }
     }
 
-    $this->lang = $requestData['lang'];
-    $this->siteId = $requestData['siteId'];
-    $this->query = $requestData['query'];
-    $this->elasticQuery = $requestData['elasticQuery'];
-    $this->elasticQueryAtv = $requestData['elasticQueryAtv'] ?? FALSE;
-    $this->searchDescription = $requestData['searchDescription'];
-    $this->email = $requestData['email'] ?? NULL;
-    $this->sms = $requestData['sms'] ?? NULL;
+    $this->lang = self::requireString($requestData, 'lang');
+    $this->siteId = self::requireString($requestData, 'siteId');
+    $this->query = self::requireString($requestData, 'query');
+    $this->elasticQuery = self::requireString($requestData, 'elasticQuery');
+    $this->searchDescription = self::requireString($requestData, 'searchDescription');
+    $this->email = self::optionalString($requestData, 'email');
+    $this->sms = self::optionalString($requestData, 'sms');
+
+    $elasticQueryAtv = $requestData['elasticQueryAtv'] ?? FALSE;
+    if (!\is_bool($elasticQueryAtv)) {
+      throw new \InvalidArgumentException('Field must be a boolean: elasticQueryAtv');
+    }
+    $this->elasticQueryAtv = $elasticQueryAtv;
 
     // User chooses which notification type they get. Either field can be NULL.
     if ($this->email && !filter_var($this->email, FILTER_VALIDATE_EMAIL)) {
@@ -145,6 +150,38 @@ final readonly class HakuvahtiRequest {
       'elastic_query_atv' => $this->elasticQueryAtv,
       'search_description' => $this->searchDescription,
     ];
+  }
+
+  /**
+   * Gets a required string field.
+   *
+   * @param array<array-key, mixed> $data
+   *   The request data.
+   * @param string $field
+   *   The field name.
+   */
+  private static function requireString(array $data, string $field): string {
+    $value = $data[$field] ?? NULL;
+    if (!\is_string($value)) {
+      throw new \InvalidArgumentException("Field must be a string: $field");
+    }
+    return $value;
+  }
+
+  /**
+   * Gets an optional string field.
+   *
+   * @param array<array-key, mixed> $data
+   *   The request data.
+   * @param string $field
+   *   The field name.
+   */
+  private static function optionalString(array $data, string $field): ?string {
+    $value = $data[$field] ?? NULL;
+    if ($value !== NULL && !\is_string($value)) {
+      throw new \InvalidArgumentException("Field must be a string: $field");
+    }
+    return $value;
   }
 
 }

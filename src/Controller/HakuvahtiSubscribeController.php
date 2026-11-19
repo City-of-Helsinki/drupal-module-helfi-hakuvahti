@@ -51,6 +51,9 @@ final class HakuvahtiSubscribeController extends ControllerBase {
 
     try {
       $requestData = json_decode($request->getContent(), TRUE, flags: JSON_THROW_ON_ERROR);
+      if (!\is_array($requestData)) {
+        throw new \InvalidArgumentException('Request body must be a JSON object.');
+      }
 
       // Get config ID from query parameter, default to 'default'.
       $configId = $request->query->get('config') ?? 'default';
