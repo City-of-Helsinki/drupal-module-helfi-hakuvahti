@@ -33,8 +33,6 @@ final class SubscriptionAlterEvent {
 
   /**
    * Gets the id of the hakuvahti_config entity used for the subscription.
-   *
-   * The client picks the config with the 'config' query parameter.
    */
   public function getConfigId(): ?string {
     return $this->configId;

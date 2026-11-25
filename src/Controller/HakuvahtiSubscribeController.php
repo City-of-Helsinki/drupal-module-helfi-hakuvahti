@@ -77,14 +77,9 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       // from the request context.
       $requestData['lang'] = $this->languageManager()->getCurrentLanguage()->getId();
 
-      // The search description is shown in emails sent to any address the
-      // subscriber enters, so it must never come from the client. Sites
-      // build it on the backend from the parsed query by implementing a
-      // SubscriptionAlterEvent subscriber.
       $requestData['searchDescription'] = '';
 
-      // Allows other modules to alter the request. Subscribers build a new
-      // request object, so its validation can fail here too.
+      // Allows other modules to alter the request.
       $requestEvent = new SubscriptionAlterEvent(new HakuvahtiRequest($requestData), (string) $config->id());
       $this->eventDispatcher->dispatch($requestEvent);
       $requestObject = $requestEvent->getHakuvahtiRequest();

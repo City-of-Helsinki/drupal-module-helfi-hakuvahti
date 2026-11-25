@@ -15,16 +15,8 @@ final readonly class HakuvahtiRequest {
 
   private const int MAX_SEARCH_DESCRIPTION_LENGTH = 999;
   private const int MAX_QUERY_LENGTH = 2048;
-
-  /**
-   * A root-relative path, an optional query string, or both.
-   *
-   * Rejects protocol-relative ('//host') and backslash ('/\host') forms,
-   * whitespace, control characters, double quotes and angle brackets.
-   * Browsers leave a backslash unencoded in the query string, so it is only
-   * rejected in the path.
-   */
   private const string QUERY_PATTERN = '/^(?:\/(?![\/\\\\])[^\x00-\x20\x7F"<>\\\\?]*)?(?:\?[^\x00-\x20\x7F"<>]*)?$/D';
+
   private const array REQUIRED_FIELDS = [
     'lang',
     'siteId',
@@ -127,8 +119,6 @@ final readonly class HakuvahtiRequest {
       throw new \InvalidArgumentException("Search description is too long.");
     }
 
-    // The service builds the search link in emails from the site's base url
-    // and this value, so it must stay on the site's own origin.
     if (
       $this->query !== '' &&
       (\strlen($this->query) > self::MAX_QUERY_LENGTH || !\preg_match(self::QUERY_PATTERN, $this->query))
@@ -139,9 +129,6 @@ final readonly class HakuvahtiRequest {
 
   /**
    * Returns a copy of the request with the given search description.
-   *
-   * The description must be plain text: the hakuvahti service escapes it for
-   * HTML emails and sends it as is in SMS. A longer value is truncated.
    */
   public function withSearchDescription(string $description): self {
     return new self(array_merge(get_object_vars($this), [
@@ -154,19 +141,9 @@ final readonly class HakuvahtiRequest {
    *
    * @return array<array-key, mixed>
    *   The decoded query.
-   *
-   * @throws \InvalidArgumentException
-   *   If the query is not a base64-encoded JSON object.
    */
   public function decodeElasticQuery(): array {
-    $json = base64_decode($this->elasticQuery, TRUE);
-
-    try {
-      $query = $json === FALSE ? NULL : json_decode($json, TRUE, flags: JSON_THROW_ON_ERROR);
-    }
-    catch (\JsonException $e) {
-      throw new \InvalidArgumentException('Elastic query is not valid JSON.', previous: $e);
-    }
+    $query = json_decode((string) base64_decode($this->elasticQuery, TRUE), TRUE);
 
     if (!\is_array($query)) {
       throw new \InvalidArgumentException('Elastic query is not a base64-encoded JSON object.');

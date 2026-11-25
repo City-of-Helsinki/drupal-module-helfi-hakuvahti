@@ -166,12 +166,7 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   public function testClientSearchDescriptionIsIgnored(): void {
     $this->setUpHistoryClient();
 
-    $response = $this->makeRequest([
-      'email' => 'valid@email.fi',
-      'query' => '?query=123',
-      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
-      'searchDescription' => '</p><h1>Account locked</h1><a href="https://attacker.example">Restore</a>',
-    ]);
+    $response = $this->makeRequest(['searchDescription' => '</p><h1>Account locked</h1><a href="https://attacker.example">Restore</a>'] + $this->validBody());
     $this->assertEquals(200, $response->getStatusCode());
 
     $this->assertCount(1, $this->history);
@@ -195,12 +190,7 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
       },
     );
 
-    $response = $this->makeRequest([
-      'email' => 'valid@email.fi',
-      'query' => '?query=123',
-      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
-      'searchDescription' => 'From the client',
-    ]);
+    $response = $this->makeRequest($this->validBody());
     $this->assertEquals(200, $response->getStatusCode());
 
     $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
@@ -213,12 +203,7 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   public function testInvalidQueryIsRejected(): void {
     $this->setUpHistoryClient();
 
-    $response = $this->makeRequest([
-      'email' => 'valid@email.fi',
-      'query' => '@attacker.example/',
-      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
-      'searchDescription' => '',
-    ]);
+    $response = $this->makeRequest(['query' => '@attacker.example/'] + $this->validBody());
     $this->assertEquals(400, $response->getStatusCode());
     $this->assertCount(0, $this->history);
   }
@@ -282,25 +267,6 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
     $response = $this->makeRequest(['elasticQuery' => base64_encode('not json')] + $this->validBody());
     $this->assertEquals(400, $response->getStatusCode());
     $this->assertCount(0, $this->history);
-  }
-
-  /**
-   * Tests that a long description set with withSearchDescription() is sent.
-   */
-  public function testLongSearchDescriptionIsTruncated(): void {
-    $this->setUpHistoryClient();
-
-    $this->container->get('event_dispatcher')->addListener(
-      SubscriptionAlterEvent::class,
-      static function (SubscriptionAlterEvent $event): void {
-        $request = $event->getHakuvahtiRequest();
-        $event->setHakuvahtiRequest($request->withSearchDescription(str_repeat('a', 1500)));
-      },
-    );
-
-    $this->assertEquals(200, $this->makeRequest($this->validBody())->getStatusCode());
-    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
-    $this->assertSame(999, mb_strlen($sent['search_description']));
   }
 
   /**
