@@ -77,10 +77,8 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       // from the request context.
       $requestData['lang'] = $this->languageManager()->getCurrentLanguage()->getId();
 
-      $requestData['searchDescription'] = '';
-
       // Allows other modules to alter the request.
-      $requestEvent = new SubscriptionAlterEvent(new HakuvahtiRequest($requestData), (string) $config->id());
+      $requestEvent = new SubscriptionAlterEvent(new HakuvahtiRequest($requestData, ''), (string) $config->id());
       $this->eventDispatcher->dispatch($requestEvent);
       $requestObject = $requestEvent->getHakuvahtiRequest();
     }

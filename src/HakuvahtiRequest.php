@@ -22,7 +22,6 @@ final readonly class HakuvahtiRequest {
     'siteId',
     'query',
     'elasticQuery',
-    'searchDescription',
   ];
 
   private const array REQUIRED_VALUES = [
@@ -82,8 +81,10 @@ final readonly class HakuvahtiRequest {
    *
    * @param array<array-key, mixed> $requestData
    *   Request payload from the frontend.
+   * @param string $searchDescription
+   *   The search description.
    */
-  public function __construct(array $requestData) {
+  public function __construct(array $requestData, string $searchDescription) {
     foreach (self::REQUIRED_FIELDS as $fieldName) {
       if (!isset($requestData[$fieldName])) {
         throw new \InvalidArgumentException("Request is missing field: $fieldName");
@@ -100,7 +101,7 @@ final readonly class HakuvahtiRequest {
     $this->siteId = self::requireString($requestData, 'siteId');
     $this->query = self::requireString($requestData, 'query');
     $this->elasticQuery = self::requireString($requestData, 'elasticQuery');
-    $this->searchDescription = self::requireString($requestData, 'searchDescription');
+    $this->searchDescription = $searchDescription;
     $this->email = self::optionalString($requestData, 'email');
     $this->sms = self::optionalString($requestData, 'sms');
 
@@ -131,9 +132,10 @@ final readonly class HakuvahtiRequest {
    * Returns a copy of the request with the given search description.
    */
   public function withSearchDescription(string $description): self {
-    return new self(array_merge(get_object_vars($this), [
-      'searchDescription' => Unicode::truncate($description, self::MAX_SEARCH_DESCRIPTION_LENGTH, add_ellipsis: TRUE),
-    ]));
+    return new self(
+      get_object_vars($this),
+      Unicode::truncate($description, self::MAX_SEARCH_DESCRIPTION_LENGTH, add_ellipsis: TRUE),
+    );
   }
 
   /**

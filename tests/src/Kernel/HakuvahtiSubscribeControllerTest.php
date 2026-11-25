@@ -184,9 +184,7 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
       SubscriptionAlterEvent::class,
       static function (SubscriptionAlterEvent $event): void {
         $request = $event->getHakuvahtiRequest();
-        $event->setHakuvahtiRequest(new HakuvahtiRequest(array_merge((array) $request, [
-          'searchDescription' => 'Built on the backend',
-        ])));
+        $event->setHakuvahtiRequest(new HakuvahtiRequest((array) $request, 'Built on the backend'));
       },
     );
 
@@ -241,9 +239,7 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
       SubscriptionAlterEvent::class,
       static function (SubscriptionAlterEvent $event): void {
         $request = $event->getHakuvahtiRequest();
-        $event->setHakuvahtiRequest(new HakuvahtiRequest(array_merge((array) $request, [
-          'searchDescription' => str_repeat('a', 1000),
-        ])));
+        $event->setHakuvahtiRequest(new HakuvahtiRequest((array) $request, str_repeat('a', 1000)));
       },
     );
 

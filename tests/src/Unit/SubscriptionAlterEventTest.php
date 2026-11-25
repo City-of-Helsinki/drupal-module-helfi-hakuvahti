@@ -27,8 +27,7 @@ class SubscriptionAlterEventTest extends UnitTestCase {
       'siteId' => 'etusivu',
       'query' => '',
       'elasticQuery' => 'query',
-      'searchDescription' => '',
-    ]);
+    ], '');
 
     $this->assertNull((new SubscriptionAlterEvent($request))->getConfigId());
 

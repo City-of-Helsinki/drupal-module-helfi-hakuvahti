@@ -29,7 +29,7 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
       $this->expectException(\InvalidArgumentException::class);
     }
 
-    $hakuvahtiRequest = new HakuvahtiRequest($request);
+    $hakuvahtiRequest = new HakuvahtiRequest($request, 'This, is the query filters string, separated, by comma');
 
     if ($expected) {
       $serviceRequestData = $hakuvahtiRequest->getServiceRequestData();
@@ -52,8 +52,7 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
       'siteId' => 'rekry',
       'query' => $query,
       'elasticQuery' => 'this-is_the_base64_encoded_elasticsearch_query',
-      'searchDescription' => '',
-    ]);
+    ], '');
 
     $this->assertSame($query, $request->getServiceRequestData()['query']);
   }
@@ -101,9 +100,8 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
       'siteId' => 'rekry',
       'query' => '',
       'elasticQuery' => 'query',
-      'searchDescription' => '',
       $field => $value,
-    ]);
+    ], '');
   }
 
   /**
@@ -119,7 +117,6 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
       'elasticQuery array' => ['elasticQuery', ['query' => []]],
       'lang int' => ['lang', 1],
       'siteId bool' => ['siteId', TRUE],
-      'searchDescription array' => ['searchDescription', ['x']],
       'email array' => ['email', ['valid@email.fi']],
       'sms int' => ['sms', 401234567],
       'elasticQueryAtv string' => ['elasticQueryAtv', 'yes'],
@@ -138,8 +135,7 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
       'query' => '/sv/x?a=1',
       'elasticQuery' => 'query',
       'elasticQueryAtv' => TRUE,
-      'searchDescription' => '',
-    ]);
+    ], '');
 
     $changed = $request->withSearchDescription('Built on the backend');
     $this->assertSame('', $request->searchDescription);
@@ -171,8 +167,7 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
       'siteId' => 'rekry',
       'query' => '',
       'elasticQuery' => $elasticQuery,
-      'searchDescription' => '',
-    ]);
+    ], '');
 
     if ($expected === NULL) {
       $this->expectException(\InvalidArgumentException::class);
@@ -212,7 +207,6 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
           'siteId' => 'rekry',
           'query' => '?query=123&parameters=4567',
           'elasticQuery' => 'this-is_the_base64_encoded_elasticsearch_query',
-          'searchDescription' => 'This, is the query filters string, separated, by comma',
         ],
         'expected' => [
           'email' => 'valid@email.fi',
@@ -234,7 +228,6 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
           'query' => '?query=123&parameters=4567',
           'elasticQuery' => 'this-is_the_base64_encoded_elasticsearch_query',
           'elasticQueryAtv' => TRUE,
-          'searchDescription' => 'This, is the query filters string, separated, by comma',
         ],
         'expected' => [
           'email' => NULL,
@@ -259,7 +252,6 @@ class HakuvahtiRequestClassTest extends UnitTestCase {
           'siteId' => 'rekry',
           'query' => '?query=123&parameters=4567',
           'elasticQuery' => 'this-is_the_base64_encoded_elasticsearch_query',
-          'searchDescription' => 'This, is the query filters string, separated, by comma',
         ],
       ],
     ];
