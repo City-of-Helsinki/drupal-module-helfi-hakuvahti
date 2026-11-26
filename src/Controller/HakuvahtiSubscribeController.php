@@ -51,9 +51,6 @@ final class HakuvahtiSubscribeController extends ControllerBase {
 
     try {
       $requestData = json_decode($request->getContent(), TRUE, flags: JSON_THROW_ON_ERROR);
-      if (!\is_array($requestData)) {
-        throw new \InvalidArgumentException('Request body must be a JSON object.');
-      }
 
       // Get config ID from query parameter, default to 'default'.
       $configId = $request->query->get('config') ?? 'default';
@@ -77,10 +74,7 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       // from the request context.
       $requestData['lang'] = $this->languageManager()->getCurrentLanguage()->getId();
 
-      // Allows other modules to alter the request.
-      $requestEvent = new SubscriptionAlterEvent(new HakuvahtiRequest($requestData, ''), (string) $config->id());
-      $this->eventDispatcher->dispatch($requestEvent);
-      $requestObject = $requestEvent->getHakuvahtiRequest();
+      $requestObject = new HakuvahtiRequest($requestData, '');
     }
     catch (\InvalidArgumentException | \JsonException $e) {
       // The frontend should not send invalid requests.
@@ -88,8 +82,12 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       return new JsonResponse(['success' => FALSE, 'error' => 'Error while handling the request.'], Response::HTTP_BAD_REQUEST);
     }
 
+    // Allows other modules to alter the request.
+    $requestEvent = new SubscriptionAlterEvent($requestObject, (string) $config->id());
+    $this->eventDispatcher->dispatch($requestEvent);
+
     try {
-      $this->hakuvahti->subscribe($requestObject);
+      $this->hakuvahti->subscribe($requestEvent->getHakuvahtiRequest());
 
       // Notify other modules about the subscription.
       $this->eventDispatcher->dispatch(new SubscriptionEvent($requestObject));

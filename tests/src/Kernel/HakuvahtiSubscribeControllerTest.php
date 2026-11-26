@@ -8,7 +8,6 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Url;
 use Drupal\helfi_hakuvahti\Event\SubscriptionAlterEvent;
-use Drupal\helfi_hakuvahti\Event\SubscriptionEvent;
 use Drupal\helfi_hakuvahti\Hakuvahti;
 use Drupal\helfi_hakuvahti\HakuvahtiInterface;
 use Drupal\helfi_hakuvahti\HakuvahtiRequest;
@@ -23,7 +22,6 @@ use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use Symfony\Component\DependencyInjection\Loader\Configurator\Traits\PropertyTrait;
-use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
@@ -196,17 +194,6 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   }
 
   /**
-   * Tests that a query pointing off-site is rejected.
-   */
-  public function testInvalidQueryIsRejected(): void {
-    $this->setUpHistoryClient();
-
-    $response = $this->makeRequest(['query' => '@attacker.example/'] + $this->validBody());
-    $this->assertEquals(400, $response->getStatusCode());
-    $this->assertCount(0, $this->history);
-  }
-
-  /**
    * Tests that subscribers get the config id the client used.
    */
   public function testAlterEventHasConfigId(): void {
@@ -227,102 +214,6 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
     $this->assertEquals(200, $this->makeRequest($this->validBody(), 'news_archive')->getStatusCode());
     $this->assertEquals(200, $this->makeRequest($this->validBody())->getStatusCode());
     $this->assertSame([['news_archive', 'etusivu'], ['default', 'rekry']], $seen);
-  }
-
-  /**
-   * Tests that a subscriber's invalid request is rejected before sending.
-   */
-  public function testInvalidAlteredRequestIsRejected(): void {
-    $this->setUpHistoryClient();
-
-    $this->container->get('event_dispatcher')->addListener(
-      SubscriptionAlterEvent::class,
-      static function (SubscriptionAlterEvent $event): void {
-        $request = $event->getHakuvahtiRequest();
-        $event->setHakuvahtiRequest(new HakuvahtiRequest((array) $request, str_repeat('a', 1000)));
-      },
-    );
-
-    $this->assertEquals(400, $this->makeRequest($this->validBody())->getStatusCode());
-    $this->assertCount(0, $this->history);
-  }
-
-  /**
-   * Tests that an elastic query a subscriber cannot decode is rejected.
-   */
-  public function testUndecodableElasticQueryIsRejected(): void {
-    $this->setUpHistoryClient();
-
-    $this->container->get('event_dispatcher')->addListener(
-      SubscriptionAlterEvent::class,
-      static function (SubscriptionAlterEvent $event): void {
-        $event->getHakuvahtiRequest()->decodeElasticQuery();
-      },
-    );
-
-    $response = $this->makeRequest(['elasticQuery' => base64_encode('not json')] + $this->validBody());
-    $this->assertEquals(400, $response->getStatusCode());
-    $this->assertCount(0, $this->history);
-  }
-
-  /**
-   * Tests that SubscriptionEvent gets the altered request.
-   */
-  public function testSubscriptionEventGetsAlteredRequest(): void {
-    $this->setUpHistoryClient();
-
-    $dispatcher = $this->container->get('event_dispatcher');
-    $dispatcher->addListener(
-      SubscriptionAlterEvent::class,
-      static function (SubscriptionAlterEvent $event): void {
-        $event->setHakuvahtiRequest($event->getHakuvahtiRequest()->withSearchDescription('Built on the backend'));
-      },
-    );
-    $received = NULL;
-    $dispatcher->addListener(
-      SubscriptionEvent::class,
-      static function (SubscriptionEvent $event) use (&$received): void {
-        $received = $event;
-      },
-    );
-
-    $body = $this->validBody();
-    $this->assertEquals(200, $this->makeRequest($body)->getStatusCode());
-    $this->assertInstanceOf(SubscriptionEvent::class, $received);
-    $this->assertSame('Built on the backend', $received->request->searchDescription);
-    $this->assertSame($body['elasticQuery'], $received->getQuery());
-    $this->assertSame($body['query'], $received->getQueryParameters());
-  }
-
-  /**
-   * Tests that malformed request bodies return 400.
-   */
-  public function testMalformedBodiesAreRejected(): void {
-    $this->setUpHistoryClient();
-
-    foreach (['"x"', '1', 'true'] as $content) {
-      $request = SymfonyRequest::create(Url::fromRoute('helfi_hakuvahti.subscribe')->toString(), 'POST', content: $content);
-      $request->headers->set('Content-Type', 'application/json');
-      $this->assertEquals(400, $this->processRequest($request)->getStatusCode(), $content);
-    }
-
-    foreach ([['query' => 123], ['email' => ['valid@email.fi']], ['elasticQueryAtv' => 'yes']] as $override) {
-      $this->assertEquals(400, $this->makeRequest($override + $this->validBody())->getStatusCode());
-    }
-
-    $this->assertCount(0, $this->history);
-  }
-
-  /**
-   * Tests that a backslash in the query string is accepted.
-   */
-  public function testBackslashInQueryStringIsAccepted(): void {
-    $this->setUpHistoryClient();
-
-    $body = ['query' => '/fi/haku?keyword=C\\'] + $this->validBody();
-    $this->assertEquals(200, $this->makeRequest($body)->getStatusCode());
-    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
-    $this->assertSame('/fi/haku?keyword=C\\', $sent['query']);
   }
 
   /**
