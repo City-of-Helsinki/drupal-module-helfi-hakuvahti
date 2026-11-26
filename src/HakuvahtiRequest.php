@@ -14,9 +14,6 @@ use Drupal\Component\Utility\Unicode;
 final readonly class HakuvahtiRequest {
 
   private const int MAX_SEARCH_DESCRIPTION_LENGTH = 999;
-  private const int MAX_QUERY_LENGTH = 2048;
-  private const string QUERY_PATTERN = '/^(?:\/(?![\/\\\\])[^\x00-\x20\x7F"<>\\\\?]*)?(?:\?[^\x00-\x20\x7F"<>]*)?$/D';
-
   private const array REQUIRED_FIELDS = [
     'lang',
     'siteId',
@@ -79,7 +76,7 @@ final readonly class HakuvahtiRequest {
   /**
    * Constructs a HakuvahtiRequest.
    *
-   * @param array<array-key, mixed> $requestData
+   * @param array<string, mixed> $requestData
    *   Request payload from the frontend.
    * @param string $searchDescription
    *   The search description.
@@ -97,19 +94,14 @@ final readonly class HakuvahtiRequest {
       }
     }
 
-    $this->lang = self::requireString($requestData, 'lang');
-    $this->siteId = self::requireString($requestData, 'siteId');
-    $this->query = self::requireString($requestData, 'query');
-    $this->elasticQuery = self::requireString($requestData, 'elasticQuery');
+    $this->lang = $requestData['lang'];
+    $this->siteId = $requestData['siteId'];
+    $this->query = $requestData['query'];
+    $this->elasticQuery = $requestData['elasticQuery'];
+    $this->elasticQueryAtv = $requestData['elasticQueryAtv'] ?? FALSE;
     $this->searchDescription = $searchDescription;
-    $this->email = self::optionalString($requestData, 'email');
-    $this->sms = self::optionalString($requestData, 'sms');
-
-    $elasticQueryAtv = $requestData['elasticQueryAtv'] ?? FALSE;
-    if (!\is_bool($elasticQueryAtv)) {
-      throw new \InvalidArgumentException('Field must be a boolean: elasticQueryAtv');
-    }
-    $this->elasticQueryAtv = $elasticQueryAtv;
+    $this->email = $requestData['email'] ?? NULL;
+    $this->sms = $requestData['sms'] ?? NULL;
 
     // User chooses which notification type they get. Either field can be NULL.
     if ($this->email && !filter_var($this->email, FILTER_VALIDATE_EMAIL)) {
@@ -118,13 +110,6 @@ final readonly class HakuvahtiRequest {
 
     if (\mb_strlen($this->searchDescription) > self::MAX_SEARCH_DESCRIPTION_LENGTH) {
       throw new \InvalidArgumentException("Search description is too long.");
-    }
-
-    if (
-      $this->query !== '' &&
-      (\strlen($this->query) > self::MAX_QUERY_LENGTH || !\preg_match(self::QUERY_PATTERN, $this->query))
-    ) {
-      throw new \InvalidArgumentException("Query must be a relative path or a query string.");
     }
   }
 
@@ -171,38 +156,6 @@ final readonly class HakuvahtiRequest {
       'elastic_query_atv' => $this->elasticQueryAtv,
       'search_description' => $this->searchDescription,
     ];
-  }
-
-  /**
-   * Gets a required string field.
-   *
-   * @param array<array-key, mixed> $data
-   *   The request data.
-   * @param string $field
-   *   The field name.
-   */
-  private static function requireString(array $data, string $field): string {
-    $value = $data[$field] ?? NULL;
-    if (!\is_string($value)) {
-      throw new \InvalidArgumentException("Field must be a string: $field");
-    }
-    return $value;
-  }
-
-  /**
-   * Gets an optional string field.
-   *
-   * @param array<array-key, mixed> $data
-   *   The request data.
-   * @param string $field
-   *   The field name.
-   */
-  private static function optionalString(array $data, string $field): ?string {
-    $value = $data[$field] ?? NULL;
-    if ($value !== NULL && !\is_string($value)) {
-      throw new \InvalidArgumentException("Field must be a string: $field");
-    }
-    return $value;
   }
 
 }
