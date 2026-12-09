@@ -74,7 +74,7 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       // from the request context.
       $requestData['lang'] = $this->languageManager()->getCurrentLanguage()->getId();
 
-      $requestObject = new HakuvahtiRequest($requestData);
+      $requestObject = new HakuvahtiRequest($requestData, '');
     }
     catch (\InvalidArgumentException | \JsonException $e) {
       // The frontend should not send invalid requests.
@@ -83,7 +83,7 @@ final class HakuvahtiSubscribeController extends ControllerBase {
     }
 
     // Allows other modules to alter the request.
-    $requestEvent = new SubscriptionAlterEvent($requestObject);
+    $requestEvent = new SubscriptionAlterEvent($requestObject, (string) $config->id());
     $this->eventDispatcher->dispatch($requestEvent);
 
     try {

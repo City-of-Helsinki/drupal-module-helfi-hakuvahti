@@ -7,8 +7,10 @@ namespace Drupal\Tests\helfi_hakuvahti\Kernel;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Url;
+use Drupal\helfi_hakuvahti\Event\SubscriptionAlterEvent;
 use Drupal\helfi_hakuvahti\Hakuvahti;
 use Drupal\helfi_hakuvahti\HakuvahtiInterface;
+use Drupal\helfi_hakuvahti\HakuvahtiRequest;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\helfi_api_base\Traits\ApiTestTrait;
 use Drupal\Tests\helfi_api_base\Traits\EnvironmentResolverTrait;
@@ -33,6 +35,13 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   use UserCreationTrait;
   use EnvironmentResolverTrait;
   use PropertyTrait;
+
+  /**
+   * Outgoing request history.
+   *
+   * @var array<int, array<string, mixed>>
+   */
+  private array $history = [];
 
   /**
    * {@inheritdoc}
@@ -150,12 +159,102 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
   }
 
   /**
+   * Tests that a client-supplied search description is never sent.
+   */
+  public function testClientSearchDescriptionIsIgnored(): void {
+    $this->setUpHistoryClient();
+
+    $response = $this->makeRequest(['searchDescription' => '</p><h1>Account locked</h1><a href="https://attacker.example">Restore</a>'] + $this->validBody());
+    $this->assertEquals(200, $response->getStatusCode());
+
+    $this->assertCount(1, $this->history);
+    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
+    $this->assertSame('', $sent['search_description']);
+  }
+
+  /**
+   * Tests that a site can set the search description on the backend.
+   */
+  public function testAlterEventSetsSearchDescription(): void {
+    $this->setUpHistoryClient();
+
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event): void {
+        $request = $event->getHakuvahtiRequest();
+        $event->setHakuvahtiRequest(new HakuvahtiRequest((array) $request, 'Built on the backend'));
+      },
+    );
+
+    $response = $this->makeRequest($this->validBody());
+    $this->assertEquals(200, $response->getStatusCode());
+
+    $sent = json_decode((string) $this->history[0]['request']->getBody(), TRUE);
+    $this->assertSame('Built on the backend', $sent['search_description']);
+  }
+
+  /**
+   * Tests that subscribers get the config id the client used.
+   */
+  public function testAlterEventHasConfigId(): void {
+    $this->setUpHistoryClient([new Response(200), new Response(200)]);
+    $this->container->get(EntityTypeManagerInterface::class)
+      ->getStorage('hakuvahti_config')
+      ->create(['id' => 'news_archive', 'label' => 'News', 'site_id' => 'etusivu'])
+      ->save();
+
+    $seen = [];
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function (SubscriptionAlterEvent $event) use (&$seen): void {
+        $seen[] = [$event->getConfigId(), $event->getHakuvahtiRequest()->siteId];
+      },
+    );
+
+    $this->assertEquals(200, $this->makeRequest($this->validBody(), 'news_archive')->getStatusCode());
+    $this->assertEquals(200, $this->makeRequest($this->validBody())->getStatusCode());
+    $this->assertSame([['news_archive', 'etusivu'], ['default', 'rekry']], $seen);
+  }
+
+  /**
+   * Gets a valid request body.
+   *
+   * @return array<string, string>
+   *   The request body.
+   */
+  private function validBody(): array {
+    return [
+      'email' => 'valid@email.fi',
+      'query' => '?query=123',
+      'elasticQuery' => 'eyJxdWVyeSI6eyJib29sIjp7ImZpbHRlciI6W3sidGVybSI6eyJlbnRpdHlfdHlwZSI6Im5vZGUifX1dfX19',
+      'searchDescription' => 'From the client',
+    ];
+  }
+
+  /**
+   * Sets up a hakuvahti client that records requests in $this->history.
+   *
+   * @param \Psr\Http\Message\ResponseInterface[] $responses
+   *   The responses.
+   */
+  private function setUpHistoryClient(array $responses = [new Response(200)]): void {
+    $this->config('helfi_hakuvahti.settings')
+      ->set('base_url', 'https://example.com')
+      ->save();
+
+    $this->history = [];
+    $client = $this->createMockHistoryMiddlewareHttpClient($this->history, $responses);
+    $this->container->set(HakuvahtiInterface::class, new Hakuvahti($client, $this->container->get(ConfigFactoryInterface::class)));
+    $this->setUpCurrentUser(permissions: ['access content']);
+  }
+
+  /**
    * Process a request.
    *
    * @phpstan-param array<string, mixed> $body
    */
-  private function makeRequest(array $body = []): SymfonyResponse {
-    $url = Url::fromRoute('helfi_hakuvahti.subscribe');
+  private function makeRequest(array $body = [], ?string $configId = NULL): SymfonyResponse {
+    $url = Url::fromRoute('helfi_hakuvahti.subscribe', options: $configId ? ['query' => ['config' => $configId]] : []);
     $request = $this->getMockedRequest($url->toString(), 'POST', document: $body);
     return $this->processRequest($request);
   }

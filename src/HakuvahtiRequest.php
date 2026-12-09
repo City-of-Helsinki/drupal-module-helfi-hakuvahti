@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\helfi_hakuvahti;
 
+use Drupal\Component\Utility\Unicode;
+
 /**
  * Hakuvahti request data object.
  *
@@ -17,7 +19,6 @@ final readonly class HakuvahtiRequest {
     'siteId',
     'query',
     'elasticQuery',
-    'searchDescription',
   ];
 
   private const array REQUIRED_VALUES = [
@@ -77,8 +78,10 @@ final readonly class HakuvahtiRequest {
    *
    * @param array<string, mixed> $requestData
    *   Request payload from the frontend.
+   * @param string $searchDescription
+   *   The search description.
    */
-  public function __construct(array $requestData) {
+  public function __construct(array $requestData, string $searchDescription) {
     foreach (self::REQUIRED_FIELDS as $fieldName) {
       if (!isset($requestData[$fieldName])) {
         throw new \InvalidArgumentException("Request is missing field: $fieldName");
@@ -96,7 +99,7 @@ final readonly class HakuvahtiRequest {
     $this->query = $requestData['query'];
     $this->elasticQuery = $requestData['elasticQuery'];
     $this->elasticQueryAtv = $requestData['elasticQueryAtv'] ?? FALSE;
-    $this->searchDescription = $requestData['searchDescription'];
+    $this->searchDescription = $searchDescription;
     $this->email = $requestData['email'] ?? NULL;
     $this->sms = $requestData['sms'] ?? NULL;
 
@@ -108,6 +111,32 @@ final readonly class HakuvahtiRequest {
     if (\mb_strlen($this->searchDescription) > self::MAX_SEARCH_DESCRIPTION_LENGTH) {
       throw new \InvalidArgumentException("Search description is too long.");
     }
+  }
+
+  /**
+   * Returns a copy of the request with the given search description.
+   */
+  public function withSearchDescription(string $description): self {
+    return new self(
+      get_object_vars($this),
+      Unicode::truncate($description, self::MAX_SEARCH_DESCRIPTION_LENGTH, add_ellipsis: TRUE),
+    );
+  }
+
+  /**
+   * Decodes the elastic query.
+   *
+   * @return array<array-key, mixed>
+   *   The decoded query.
+   */
+  public function decodeElasticQuery(): array {
+    $query = json_decode((string) base64_decode($this->elasticQuery, TRUE), TRUE);
+
+    if (!\is_array($query)) {
+      throw new \InvalidArgumentException('Elastic query is not a base64-encoded JSON object.');
+    }
+
+    return $query;
   }
 
   /**

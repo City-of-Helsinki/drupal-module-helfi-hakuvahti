@@ -13,6 +13,7 @@ final class SubscriptionAlterEvent {
 
   public function __construct(
     private HakuvahtiRequest $request,
+    private readonly ?string $configId = NULL,
   ) {
   }
 
@@ -28,6 +29,13 @@ final class SubscriptionAlterEvent {
    */
   public function setHakuvahtiRequest(HakuvahtiRequest $request): void {
     $this->request = $request;
+  }
+
+  /**
+   * Gets the config id.
+   */
+  public function getConfigId(): ?string {
+    return $this->configId;
   }
 
 }
