@@ -12,6 +12,8 @@ interface HakuvahtiInterface {
   /**
    * Create hakuvahti subscription.
    *
+   * @throws \Drupal\helfi_hakuvahti\HakuvahtiUnavailableException
+   *   When hakuvahti or its search service is down.
    * @throws \Drupal\helfi_hakuvahti\HakuvahtiException
    */
   public function subscribe(HakuvahtiRequest $request): void;

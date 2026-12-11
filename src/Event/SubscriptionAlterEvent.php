@@ -8,6 +8,11 @@ use Drupal\helfi_hakuvahti\HakuvahtiRequest;
 
 /**
  * Alter subscription event.
+ *
+ * Subscribers can stop the subscription: an \InvalidArgumentException rejects
+ * the request as invalid, and a
+ * \Drupal\helfi_hakuvahti\HakuvahtiUnavailableException tells the user that a
+ * service is temporarily unavailable.
  */
 final class SubscriptionAlterEvent {
 

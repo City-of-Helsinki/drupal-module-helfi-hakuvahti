@@ -8,7 +8,9 @@ use Drupal\Component\Utility\NestedArray;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\RequestOptions;
 use Psr\Http\Message\ResponseInterface;
 
@@ -16,6 +18,11 @@ use Psr\Http\Message\ResponseInterface;
  * Hakuvahti API client.
  */
 final readonly class Hakuvahti implements HakuvahtiInterface {
+
+  /**
+   * Response statuses that mean a service is down.
+   */
+  private const array UNAVAILABLE_STATUSES = [502, 503, 504];
 
   public function __construct(
     private ClientInterface $client,
@@ -29,6 +36,10 @@ final readonly class Hakuvahti implements HakuvahtiInterface {
   public function subscribe(HakuvahtiRequest $request): void {
     $this->makeRequest('POST', "/subscription", [
       RequestOptions::JSON => $request->getServiceRequestData(),
+      // Hakuvahti checks the query against the search service (4 s timeout)
+      // and stores the subscription before it answers. Giving up earlier would
+      // report a failure for a subscription that was still created.
+      RequestOptions::TIMEOUT => 10,
     ]);
   }
 
@@ -181,12 +192,35 @@ final readonly class Hakuvahti implements HakuvahtiInterface {
       ], $options));
     }
     catch (GuzzleException $exception) {
-      throw new HakuvahtiException(
+      $class = self::isUnavailable($exception) ? HakuvahtiUnavailableException::class : HakuvahtiException::class;
+
+      throw new $class(
         sprintf('Hakuvahti %s %s request failed: %s', $method, $url, $exception->getMessage()),
         $exception->getCode(),
         previous: $exception,
       );
     }
+  }
+
+  /**
+   * Checks whether the request failed because a service is down.
+   *
+   * Hakuvahti answers 502 when its search service is down. 503 and 504 come
+   * from the platform in front of hakuvahti. A request without any response
+   * means hakuvahti could not be reached, timed out or dropped the connection.
+   */
+  private static function isUnavailable(GuzzleException $exception): bool {
+    if ($exception instanceof ConnectException) {
+      return TRUE;
+    }
+
+    if (!$exception instanceof RequestException) {
+      return FALSE;
+    }
+
+    $response = $exception->getResponse();
+
+    return !$response || in_array($response->getStatusCode(), self::UNAVAILABLE_STATUSES, TRUE);
   }
 
 }

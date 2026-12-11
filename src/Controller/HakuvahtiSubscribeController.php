@@ -12,6 +12,7 @@ use Drupal\helfi_hakuvahti\Event\SubscriptionEvent;
 use Drupal\helfi_hakuvahti\HakuvahtiException;
 use Drupal\helfi_hakuvahti\HakuvahtiInterface;
 use Drupal\helfi_hakuvahti\HakuvahtiRequest;
+use Drupal\helfi_hakuvahti\HakuvahtiUnavailableException;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -75,27 +76,31 @@ final class HakuvahtiSubscribeController extends ControllerBase {
       $requestData['lang'] = $this->languageManager()->getCurrentLanguage()->getId();
 
       $requestObject = new HakuvahtiRequest($requestData, '');
+
+      // Allows other modules to alter the request.
+      $requestEvent = new SubscriptionAlterEvent($requestObject, (string) $config->id());
+      $this->eventDispatcher->dispatch($requestEvent);
+
+      $this->hakuvahti->subscribe($requestEvent->getHakuvahtiRequest());
     }
     catch (\InvalidArgumentException | \JsonException $e) {
       // The frontend should not send invalid requests.
       $this->logger->error('Hakuvahti initial subscription failed: ' . $e->getMessage());
       return new JsonResponse(['success' => FALSE, 'error' => 'Error while handling the request.'], Response::HTTP_BAD_REQUEST);
     }
-
-    // Allows other modules to alter the request.
-    $requestEvent = new SubscriptionAlterEvent($requestObject, (string) $config->id());
-    $this->eventDispatcher->dispatch($requestEvent);
-
-    try {
-      $this->hakuvahti->subscribe($requestEvent->getHakuvahtiRequest());
-
-      // Notify other modules about the subscription.
-      $this->eventDispatcher->dispatch(new SubscriptionEvent($requestObject));
+    catch (HakuvahtiUnavailableException $e) {
+      // Hakuvahti or a service it needs is down. The frontend tells the user
+      // to try again later.
+      $this->logger->error("Hakuvahti is unavailable - Code {$e->getCode()}: {$e->getMessage()}");
+      return new JsonResponse(['success' => FALSE, 'error' => 'Service temporarily unavailable.'], Response::HTTP_SERVICE_UNAVAILABLE);
     }
     catch (HakuvahtiException $e) {
       $this->logger->error("Unable to send Hakuvahti-request - Code {$e->getCode()}: {$e->getMessage()}");
       return new JsonResponse(['success' => FALSE, 'error' => 'Error while handling the request.'], Response::HTTP_INTERNAL_SERVER_ERROR);
     }
+
+    // Notify other modules about the subscription.
+    $this->eventDispatcher->dispatch(new SubscriptionEvent($requestObject));
 
     return new JsonResponse(['success' => TRUE], Response::HTTP_OK);
   }
