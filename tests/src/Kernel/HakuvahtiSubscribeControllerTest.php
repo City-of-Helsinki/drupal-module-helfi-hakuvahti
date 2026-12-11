@@ -8,9 +8,11 @@ use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Url;
 use Drupal\helfi_hakuvahti\Event\SubscriptionAlterEvent;
+use Drupal\helfi_hakuvahti\Event\SubscriptionEvent;
 use Drupal\helfi_hakuvahti\Hakuvahti;
 use Drupal\helfi_hakuvahti\HakuvahtiInterface;
 use Drupal\helfi_hakuvahti\HakuvahtiRequest;
+use Drupal\helfi_hakuvahti\HakuvahtiUnavailableException;
 use Drupal\KernelTests\KernelTestBase;
 use Drupal\Tests\helfi_api_base\Traits\ApiTestTrait;
 use Drupal\Tests\helfi_api_base\Traits\EnvironmentResolverTrait;
@@ -214,6 +216,54 @@ class HakuvahtiSubscribeControllerTest extends KernelTestBase {
     $this->assertEquals(200, $this->makeRequest($this->validBody(), 'news_archive')->getStatusCode());
     $this->assertEquals(200, $this->makeRequest($this->validBody())->getStatusCode());
     $this->assertSame([['news_archive', 'etusivu'], ['default', 'rekry']], $seen);
+  }
+
+  /**
+   * Tests that a down service is told apart from other failures.
+   */
+  public function testServiceUnavailable(): void {
+    $this->setUpHistoryClient([
+      new Response(502, body: '{"error":"Search service unavailable. Subscription not added."}'),
+      new Response(504),
+    ]);
+
+    $subscribed = FALSE;
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionEvent::class,
+      static function () use (&$subscribed): void {
+        $subscribed = TRUE;
+      },
+    );
+
+    $response = $this->makeRequest($this->validBody());
+    $this->assertEquals(503, $response->getStatusCode());
+
+    $response = $this->makeRequest($this->validBody());
+    $this->assertEquals(503, $response->getStatusCode());
+
+    $this->assertFalse($subscribed);
+  }
+
+  /**
+   * Tests that alter event subscribers can stop the subscription.
+   */
+  public function testAlterEventFailures(): void {
+    $this->setUpHistoryClient();
+
+    $exceptions = [
+      new HakuvahtiUnavailableException('Search is down.'),
+      new \InvalidArgumentException('Invalid filters.'),
+    ];
+    $this->container->get('event_dispatcher')->addListener(
+      SubscriptionAlterEvent::class,
+      static function () use (&$exceptions): void {
+        throw array_shift($exceptions);
+      },
+    );
+
+    $this->assertEquals(503, $this->makeRequest($this->validBody())->getStatusCode());
+    $this->assertEquals(400, $this->makeRequest($this->validBody())->getStatusCode());
+    $this->assertCount(0, $this->history);
   }
 
   /**
